@@ -8,15 +8,34 @@ import (
 
 // Group represents a QQ group managed by the bot.
 type Group struct {
-	ID            uint           `gorm:"primaryKey" json:"id"`
-	GroupOpenID   string         `gorm:"column:group_openid;uniqueIndex;size:128;not null" json:"group_openid"`
-	Name          string         `gorm:"size:128" json:"name"`
-	CommandPrefix string         `gorm:"size:16;default:/" json:"command_prefix"`
-	AllowNoSlash  bool           `gorm:"default:true" json:"allow_no_slash"`
-	Enabled       bool           `gorm:"default:true" json:"enabled"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `json:"updated_at"`
-	DeletedAt     gorm.DeletedAt `gorm:"index" json:"-"`
+	ID                   uint           `gorm:"primaryKey" json:"id"`
+	GroupOpenID          string         `gorm:"column:group_openid;uniqueIndex;size:128;not null" json:"group_openid"`
+	Name                 string         `gorm:"size:128" json:"name"`
+	CommandPrefix        string         `gorm:"size:16;default:/" json:"command_prefix"`
+	AllowNoSlash         bool           `gorm:"default:true" json:"allow_no_slash"`
+	JoinBroadcastEnabled bool           `gorm:"default:false" json:"join_broadcast_enabled"`
+	JoinRejectReason     string         `gorm:"size:255;default:管理员已拒绝您的加群申请" json:"join_reject_reason"`
+	Enabled              bool           `gorm:"default:true" json:"enabled"`
+	CreatedAt            time.Time      `json:"created_at"`
+	UpdatedAt            time.Time      `json:"updated_at"`
+	DeletedAt            gorm.DeletedAt `gorm:"index" json:"-"`
+}
+
+// JoinRequestRecord stores incoming GROUP_JOIN_REQUEST events for broadcast approval & audit.
+type JoinRequestRecord struct {
+	ID            uint       `gorm:"primaryKey" json:"id"`
+	Token         string     `gorm:"uniqueIndex;size:64;not null" json:"token"` // Short token embedded in callback button data
+	GroupOpenID   string     `gorm:"column:group_openid;index;size:128;not null" json:"group_openid"`
+	MemberOpenID  string     `gorm:"column:member_openid;index;size:128;not null" json:"member_openid"`
+	Username      string     `gorm:"size:128" json:"username"`
+	JoinRequestID string     `gorm:"size:512;not null" json:"join_request_id"`
+	ApplySource   string     `gorm:"size:64" json:"apply_source"`
+	VerifyMessage string     `gorm:"type:text" json:"verify_message"`
+	Status        string     `gorm:"index;size:32;default:pending" json:"status"` // pending | approved | declined
+	HandledBy     string     `gorm:"size:128" json:"handled_by"`
+	HandledAt     *time.Time `json:"handled_at"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 // GroupAdmin caches/stores group owners and admins for permission verification.
@@ -160,6 +179,7 @@ func AllModels() []any {
 	return []any{
 		&Group{},
 		&GroupAdmin{},
+		&JoinRequestRecord{},
 		&PanelLoginSession{},
 		&BlockedWord{},
 		&PunishmentPolicy{},

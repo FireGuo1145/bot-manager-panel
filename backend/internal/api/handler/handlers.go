@@ -19,15 +19,16 @@ const CtxGroupOpenID = "group_openid"
 const CtxMemberOpenID = "member_openid"
 
 type Handlers struct {
-	cfg        *config.Config
-	db         *gorm.DB
-	auth       *service.AuthService
-	wordFilter *service.WordFilterService
-	punish     *service.PunishmentService
-	captcha    *service.CaptchaService
-	dispatcher *service.BotDispatcher
-	mockBot    *qqbot.MockBotClient
-	gateway    *qqbot.Gateway
+	cfg         *config.Config
+	db          *gorm.DB
+	auth        *service.AuthService
+	wordFilter  *service.WordFilterService
+	punish      *service.PunishmentService
+	captcha     *service.CaptchaService
+	joinRequest *service.JoinRequestService
+	dispatcher  *service.BotDispatcher
+	mockBot     *qqbot.MockBotClient
+	gateway     *qqbot.Gateway
 }
 
 func NewHandlers(
@@ -37,20 +38,22 @@ func NewHandlers(
 	wordFilter *service.WordFilterService,
 	punish *service.PunishmentService,
 	captcha *service.CaptchaService,
+	joinRequest *service.JoinRequestService,
 	dispatcher *service.BotDispatcher,
 	mockBot *qqbot.MockBotClient,
 	gateway *qqbot.Gateway,
 ) *Handlers {
 	return &Handlers{
-		cfg:        cfg,
-		db:         db,
-		auth:       auth,
-		wordFilter: wordFilter,
-		punish:     punish,
-		captcha:    captcha,
-		dispatcher: dispatcher,
-		mockBot:    mockBot,
-		gateway:    gateway,
+		cfg:         cfg,
+		db:          db,
+		auth:        auth,
+		wordFilter:  wordFilter,
+		punish:      punish,
+		captcha:     captcha,
+		joinRequest: joinRequest,
+		dispatcher:  dispatcher,
+		mockBot:     mockBot,
+		gateway:     gateway,
 	}
 }
 
@@ -173,9 +176,11 @@ func (h *Handlers) GetGroup(c *gin.Context) {
 func (h *Handlers) UpdateGroup(c *gin.Context) {
 	gid := c.GetString(CtxGroupOpenID)
 	var req struct {
-		Name         string `json:"name"`
-		AllowNoSlash bool   `json:"allow_no_slash"`
-		Enabled      bool   `json:"enabled"`
+		Name                 string `json:"name"`
+		AllowNoSlash         bool   `json:"allow_no_slash"`
+		JoinBroadcastEnabled bool   `json:"join_broadcast_enabled"`
+		JoinRejectReason     string `json:"join_reject_reason"`
+		Enabled              bool   `json:"enabled"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -190,12 +195,46 @@ func (h *Handlers) UpdateGroup(c *gin.Context) {
 		grp.Name = req.Name
 	}
 	grp.AllowNoSlash = req.AllowNoSlash
+	grp.JoinBroadcastEnabled = req.JoinBroadcastEnabled
+	if strings.TrimSpace(req.JoinRejectReason) != "" {
+		grp.JoinRejectReason = strings.TrimSpace(req.JoinRejectReason)
+	}
 	grp.Enabled = req.Enabled
 	if err := h.db.Save(&grp).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, grp)
+}
+
+func (h *Handlers) ListJoinRequests(c *gin.Context) {
+	gid := c.GetString(CtxGroupOpenID)
+	list, err := h.joinRequest.List(gid, 50)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, list)
+}
+
+func (h *Handlers) HandleJoinRequestDecision(c *gin.Context) {
+	gid := c.GetString(CtxGroupOpenID)
+	operator := c.GetString(CtxMemberOpenID)
+	id, _ := strconv.ParseUint(c.Param("id"), 10, 64)
+	var req struct {
+		Action string `json:"action" binding:"required"` // approve | decline | blacklist
+		Reason string `json:"reason"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	rec, err := h.joinRequest.ProcessDecision(c.Request.Context(), gid, uint(id), req.Action, operator, req.Reason)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, rec)
 }
 
 func (h *Handlers) AddGroupAdmin(c *gin.Context) {
@@ -607,6 +646,40 @@ func (h *Handlers) SimMemberJoin(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true, "session": sess, "actions": h.mockBot.Actions()})
+}
+
+func (h *Handlers) SimJoinRequest(c *gin.Context) {
+	if h.mockBot == nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": "模拟器仅在 mock 模式启用"})
+		return
+	}
+	var req struct {
+		GroupOpenID   string `json:"group_openid" binding:"required"`
+		MemberOpenID  string `json:"member_openid" binding:"required"`
+		Username      string `json:"username"`
+		VerifyMessage string `json:"verify_message"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	ev := &qqbot.GroupJoinRequestEvent{
+		EventID:       "sim-jr-" + strconv.FormatInt(time.Now().UnixNano(), 10),
+		GroupOpenID:   req.GroupOpenID,
+		MemberOpenID:  req.MemberOpenID,
+		Username:      req.Username,
+		JoinRequestID: "MOCK_JR_" + strconv.FormatInt(time.Now().UnixNano(), 10),
+		ApplySource:   "self_apply",
+		VerifyInfo: &qqbot.JoinRequestVerifyInfo{
+			Method:        "verify_message",
+			VerifyMessage: req.VerifyMessage,
+		},
+	}
+	if err := h.dispatcher.OnJoinRequest(c.Request.Context(), ev); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "actions": h.mockBot.Actions()})
 }
 
 func (h *Handlers) SimInteraction(c *gin.Context) {

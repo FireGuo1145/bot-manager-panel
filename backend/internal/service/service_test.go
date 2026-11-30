@@ -32,7 +32,8 @@ func setupTestEnv(t *testing.T) (*config.Config, *qqbot.MockBotClient, *service.
 	wordSvc := service.NewWordFilterService(db)
 	punishSvc := service.NewPunishmentService(db, mockBot)
 	captchaSvc := service.NewCaptchaService(db, mockBot)
-	dispatcher := service.NewBotDispatcher(db, cfg, mockBot, authSvc, wordSvc, punishSvc, captchaSvc)
+	joinReqSvc := service.NewJoinRequestService(db, mockBot, authSvc)
+	dispatcher := service.NewBotDispatcher(db, cfg, mockBot, authSvc, wordSvc, punishSvc, captchaSvc, joinReqSvc)
 	return cfg, mockBot, authSvc, wordSvc, punishSvc, captchaSvc, dispatcher
 }
 
@@ -284,5 +285,86 @@ func TestAllSevenCaptchaModes(t *testing.T) {
 	}
 	if !kicked {
 		t.Fatalf("expected BOT_SPAMMER to be kicked on wrong answer")
+	}
+}
+
+func TestJoinRequestBroadcastAndApproval(t *testing.T) {
+	cfg := config.Load()
+	cfg.Database.Driver = "sqlite"
+	cfg.Database.DSN = ":memory:"
+	db, err := database.Open(cfg.Database)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	mockBot := qqbot.NewMockBotClient()
+	mockBot.SetMemberRole("G_JR", "ADMIN_1", "admin", "管理员")
+	authSvc := service.NewAuthService(db, cfg, mockBot)
+	wordSvc := service.NewWordFilterService(db)
+	punishSvc := service.NewPunishmentService(db, mockBot)
+	captchaSvc := service.NewCaptchaService(db, mockBot)
+	jrSvc := service.NewJoinRequestService(db, mockBot, authSvc)
+	dispatcher := service.NewBotDispatcher(db, cfg, mockBot, authSvc, wordSvc, punishSvc, captchaSvc, jrSvc)
+
+	ctx := context.Background()
+	_ = authSvc.EnsureGroupDefaults("G_JR")
+	db.Model(&model.Group{}).Where("group_openid = ?", "G_JR").Update("join_broadcast_enabled", true)
+
+	err = dispatcher.OnJoinRequest(ctx, &qqbot.GroupJoinRequestEvent{
+		EventID:       "ev-jr-1",
+		GroupOpenID:   "G_JR",
+		JoinRequestID: "JR_LONG_TOKEN_12345",
+		MemberOpenID:  "APPLICANT_1",
+		Username:      "小明",
+		ApplySource:   "self_apply",
+		VerifyInfo: &qqbot.JoinRequestVerifyInfo{
+			Method:        "verify_message",
+			VerifyMessage: "我是来看资料的",
+		},
+	})
+	if err != nil {
+		t.Fatalf("OnJoinRequest failed: %v", err)
+	}
+
+	acts := mockBot.Actions()
+	if len(acts) != 1 || acts[0].Keyboard == nil || len(acts[0].Keyboard.Content.Rows) != 1 {
+		t.Fatalf("expected broadcast card with callback buttons, got %+v", acts)
+	}
+	approveData := acts[0].Keyboard.Content.Rows[0].Buttons[0].Action.Data
+
+	// Regular member clicks approve -> must NOT approve
+	mockBot.ClearActions()
+	evNormal := &qqbot.InteractionEvent{
+		ID:                "int-normal",
+		Type:              11,
+		GroupOpenID:       "G_JR",
+		GroupMemberOpenID: "NORMAL_USER",
+	}
+	evNormal.Data.Resolved.ButtonData = approveData
+	_ = dispatcher.OnInteraction(ctx, evNormal)
+	for _, a := range mockBot.Actions() {
+		if a.Type == "join_approve" {
+			t.Fatalf("non-admin should not approve join request")
+		}
+	}
+
+	// Admin clicks approve -> must call ApproveJoinRequest(approve)
+	mockBot.ClearActions()
+	evAdmin := &qqbot.InteractionEvent{
+		ID:                "int-admin",
+		Type:              11,
+		GroupOpenID:       "G_JR",
+		GroupMemberOpenID: "ADMIN_1",
+	}
+	evAdmin.Data.Resolved.ButtonData = approveData
+	_ = dispatcher.OnInteraction(ctx, evAdmin)
+
+	approved := false
+	for _, a := range mockBot.Actions() {
+		if a.Type == "join_approve" && a.MemberOpenID == "APPLICANT_1" {
+			approved = true
+		}
+	}
+	if !approved {
+		t.Fatalf("expected APPLICANT_1 join request to be approved, actions=%+v", mockBot.Actions())
 	}
 }

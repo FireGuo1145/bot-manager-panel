@@ -163,7 +163,24 @@ export interface GroupInfo {
   name: string
   command_prefix: string
   allow_no_slash: boolean
+  join_broadcast_enabled: boolean
+  join_reject_reason: string
   enabled: boolean
+}
+
+export interface JoinRequestRecord {
+  id: number
+  token: string
+  group_openid: string
+  member_openid: string
+  username: string
+  join_request_id: string
+  apply_source: string
+  verify_message: string
+  status: "pending" | "approved" | "declined"
+  handled_by: string
+  handled_at?: string
+  created_at: string
 }
 
 export interface GroupAdmin {
@@ -220,11 +237,22 @@ export const api = {
   // Dashboard & Group
   stats: () => request<DashboardStats>("/dashboard/stats"),
   getGroup: () => request<{ group: GroupInfo; admins: GroupAdmin[] }>("/group"),
-  updateGroup: (body: { name: string; allow_no_slash: boolean; enabled: boolean }) =>
-    request<GroupInfo>("/group", { method: "PUT", body: JSON.stringify(body) }),
+  updateGroup: (body: {
+    name: string
+    allow_no_slash: boolean
+    join_broadcast_enabled: boolean
+    join_reject_reason: string
+    enabled: boolean
+  }) => request<GroupInfo>("/group", { method: "PUT", body: JSON.stringify(body) }),
   addAdmin: (body: { member_openid: string; role: string; nickname: string }) =>
     request<GroupAdmin>("/group/admins", { method: "POST", body: JSON.stringify(body) }),
   deleteAdmin: (id: number) => request(`/group/admins/${id}`, { method: "DELETE" }),
+  listJoinRequests: () => request<JoinRequestRecord[]>("/join-requests"),
+  handleJoinRequest: (id: number, action: "approve" | "decline" | "blacklist", reason = "") =>
+    request<JoinRequestRecord>(`/join-requests/${id}/handle`, {
+      method: "POST",
+      body: JSON.stringify({ action, reason }),
+    }),
 
   // Blocked Words
   listWords: (q = "") => request<BlockedWord[]>(`/blocked-words${q ? `?q=${encodeURIComponent(q)}` : ""}`),
@@ -280,6 +308,16 @@ export const api = {
     }),
   simJoin: (body: { group_openid: string; member_openid: string; force_mode?: string }) =>
     request<{ ok: boolean; session: CaptchaSession; actions: MockAction[] }>("/simulator/join", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  simJoinRequest: (body: {
+    group_openid: string
+    member_openid: string
+    username: string
+    verify_message: string
+  }) =>
+    request<{ ok: boolean; actions: MockAction[] }>("/simulator/join-request", {
       method: "POST",
       body: JSON.stringify(body),
     }),

@@ -250,6 +250,20 @@ func (g *Gateway) handleDispatch(ctx context.Context, eventID, eventType string,
 				log.Printf("[qqbot/ws] OnMemberJoin error: %v", err)
 			}
 		}()
+	case "GROUP_JOIN_REQUEST":
+		var ev GroupJoinRequestEvent
+		if err := json.Unmarshal(raw, &ev); err != nil {
+			log.Printf("[qqbot/ws] unmarshal GROUP_JOIN_REQUEST: %v raw=%s", err, string(raw))
+			return
+		}
+		if ev.EventID == "" {
+			ev.EventID = eventID
+		}
+		go func() {
+			if err := g.handler.OnJoinRequest(ctx, &ev); err != nil {
+				log.Printf("[qqbot/ws] OnJoinRequest error: %v", err)
+			}
+		}()
 	case "GROUP_ADD_ROBOT":
 		log.Printf("[qqbot/ws] bot added to group: %s", string(raw))
 	}

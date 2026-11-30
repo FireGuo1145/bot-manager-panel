@@ -27,6 +27,7 @@ func NewRouter(cfg *config.Config, h *handler.Handlers) *gin.Engine {
 		{
 			sim.POST("/message", h.SimGroupMessage)
 			sim.POST("/join", h.SimMemberJoin)
+			sim.POST("/join-request", h.SimJoinRequest)
 			sim.POST("/interaction", h.SimInteraction)
 			sim.GET("/actions", h.SimGetActions)
 			sim.DELETE("/actions", h.SimClearActions)
@@ -42,6 +43,8 @@ func NewRouter(cfg *config.Config, h *handler.Handlers) *gin.Engine {
 			authed.PUT("/group", h.UpdateGroup)
 			authed.POST("/group/admins", h.AddGroupAdmin)
 			authed.DELETE("/group/admins/:id", h.DeleteGroupAdmin)
+			authed.GET("/join-requests", h.ListJoinRequests)
+			authed.POST("/join-requests/:id/handle", h.HandleJoinRequestDecision)
 
 			authed.GET("/blocked-words", h.ListBlockedWords)
 			authed.POST("/blocked-words", h.CreateBlockedWord)

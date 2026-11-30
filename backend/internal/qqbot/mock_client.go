@@ -148,3 +148,21 @@ func (m *MockBotClient) RecallGroupMessage(_ context.Context, groupOpenID, messa
 	})
 	return nil
 }
+
+func (m *MockBotClient) ApproveJoinRequest(_ context.Context, groupOpenID, memberOpenID, joinRequestID, op, rejectReason string, addToBlacklist bool) error {
+	desc := "op=" + op
+	if rejectReason != "" {
+		desc += " reason=" + rejectReason
+	}
+	if addToBlacklist {
+		desc += " blacklist=true"
+	}
+	m.record(MockAction{
+		Type:         "join_" + op,
+		GroupOpenID:  groupOpenID,
+		MemberOpenID: memberOpenID,
+		MessageID:    joinRequestID,
+		Content:      desc,
+	})
+	return nil
+}

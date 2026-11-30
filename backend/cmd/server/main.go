@@ -52,7 +52,8 @@ func main() {
 	wordSvc := service.NewWordFilterService(db)
 	punishSvc := service.NewPunishmentService(db, botClient)
 	captchaSvc := service.NewCaptchaService(db, botClient)
-	dispatcher := service.NewBotDispatcher(db, cfg, botClient, authSvc, wordSvc, punishSvc, captchaSvc)
+	joinReqSvc := service.NewJoinRequestService(db, botClient, authSvc)
+	dispatcher := service.NewBotDispatcher(db, cfg, botClient, authSvc, wordSvc, punishSvc, captchaSvc, joinReqSvc)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -76,7 +77,7 @@ func main() {
 		}
 	}()
 
-	h := handler.NewHandlers(cfg, db, authSvc, wordSvc, punishSvc, captchaSvc, dispatcher, mockBot, gateway)
+	h := handler.NewHandlers(cfg, db, authSvc, wordSvc, punishSvc, captchaSvc, joinReqSvc, dispatcher, mockBot, gateway)
 	router := api.NewRouter(cfg, h)
 
 	srv := &http.Server{

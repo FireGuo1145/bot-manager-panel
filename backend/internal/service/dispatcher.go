@@ -15,15 +15,16 @@ import (
 
 var leadingMentionRe = regexp.MustCompile(`^<@!?\w+>\s*`)
 
-// BotDispatcher routes QQ Bot events to auth, captcha, word-filter, and punishment services.
+// BotDispatcher routes QQ Bot events to auth, captcha, join-request, word-filter, and punishment services.
 type BotDispatcher struct {
-	db         *gorm.DB
-	cfg        *config.Config
-	bot        qqbot.BotClient
-	auth       *AuthService
-	wordFilter *WordFilterService
-	punish     *PunishmentService
-	captcha    *CaptchaService
+	db          *gorm.DB
+	cfg         *config.Config
+	bot         qqbot.BotClient
+	auth        *AuthService
+	wordFilter  *WordFilterService
+	punish      *PunishmentService
+	captcha     *CaptchaService
+	joinRequest *JoinRequestService
 }
 
 func NewBotDispatcher(
@@ -34,15 +35,17 @@ func NewBotDispatcher(
 	wordFilter *WordFilterService,
 	punish *PunishmentService,
 	captcha *CaptchaService,
+	joinRequest *JoinRequestService,
 ) *BotDispatcher {
 	return &BotDispatcher{
-		db:         db,
-		cfg:        cfg,
-		bot:        bot,
-		auth:       auth,
-		wordFilter: wordFilter,
-		punish:     punish,
-		captcha:    captcha,
+		db:          db,
+		cfg:         cfg,
+		bot:         bot,
+		auth:        auth,
+		wordFilter:  wordFilter,
+		punish:      punish,
+		captcha:     captcha,
+		joinRequest: joinRequest,
 	}
 }
 
@@ -128,6 +131,11 @@ func (d *BotDispatcher) OnGroupAtMessage(ctx context.Context, ev *qqbot.GroupAtM
 }
 
 func (d *BotDispatcher) OnInteraction(ctx context.Context, ev *qqbot.InteractionEvent) error {
+	if d.joinRequest != nil {
+		if handled, err := d.joinRequest.HandleButtonClick(ctx, ev); handled {
+			return err
+		}
+	}
 	return d.captcha.HandleButtonClick(ctx, ev)
 }
 
@@ -138,6 +146,15 @@ func (d *BotDispatcher) OnMemberJoin(ctx context.Context, ev *qqbot.GroupMemberJ
 	}
 	_ = d.auth.EnsureGroupDefaults(ev.GroupOpenID)
 	_, err := d.captcha.StartChallenge(ctx, ev.GroupOpenID, ev.MemberOpenID, "", ev.EventID)
+	return err
+}
+
+func (d *BotDispatcher) OnJoinRequest(ctx context.Context, ev *qqbot.GroupJoinRequestEvent) error {
+	log.Printf("[bot] join_request group=%s member=%s username=%q", ev.GroupOpenID, ev.MemberOpenID, ev.Username)
+	if d.joinRequest == nil {
+		return nil
+	}
+	_, err := d.joinRequest.HandleJoinRequest(ctx, ev)
 	return err
 }
 

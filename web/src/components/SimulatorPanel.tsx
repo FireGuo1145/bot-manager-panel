@@ -113,6 +113,21 @@ export function SimulatorPanel({ groupOpenId }: { groupOpenId: string }) {
                   <UserPlus className="size-3.5" /> {m.label}
                 </Button>
               ))}
+              <Button
+                size="sm"
+                variant="secondary"
+                onPress={async () => {
+                  const res = await api.simJoinRequest({
+                    group_openid: groupOpenId,
+                    member_openid: memberId,
+                    username: "测试申请人",
+                    verify_message: "你好，我是通过朋友推荐来申请加群的！",
+                  })
+                  setActions(res.actions)
+                }}
+              >
+                📩 模拟入群申请播报
+              </Button>
             </div>
           </div>
         </CardContent>

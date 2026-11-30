@@ -247,3 +247,20 @@ func (c *OpenAPIClient) RecallGroupMessage(ctx context.Context, groupOpenID, mes
 	path := fmt.Sprintf("/v2/groups/%s/messages/%s", groupOpenID, messageID)
 	return c.doJSON(ctx, http.MethodDelete, path, nil, nil)
 }
+
+func (c *OpenAPIClient) ApproveJoinRequest(ctx context.Context, groupOpenID, memberOpenID, joinRequestID, op, rejectReason string, addToBlacklist bool) error {
+	path := fmt.Sprintf("/v2/groups/%s/approval_join_request/%s", groupOpenID, memberOpenID)
+	payload := map[string]any{
+		"op": op, // "approve" or "decline"
+	}
+	if joinRequestID != "" {
+		payload["join_request_id"] = joinRequestID
+	}
+	if op == "decline" {
+		if rejectReason != "" {
+			payload["reject_reason"] = rejectReason
+		}
+		payload["add_to_member_blacklist"] = addToBlacklist
+	}
+	return c.doJSON(ctx, http.MethodPost, path, payload, nil)
+}

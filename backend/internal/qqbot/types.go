@@ -56,6 +56,31 @@ type GroupMemberJoinEvent struct {
 	Timestamp    any    `json:"timestamp,omitempty"`
 }
 
+// JoinRequestQA represents a Q&A item inside verify_info.review_qa_list.
+type JoinRequestQA struct {
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
+}
+
+// JoinRequestVerifyInfo represents verify_info inside GROUP_JOIN_REQUEST.
+type JoinRequestVerifyInfo struct {
+	Method        string          `json:"method"`
+	VerifyMessage string          `json:"verify_message"`
+	ReviewQAList  []JoinRequestQA `json:"review_qa_list,omitempty"`
+}
+
+// GroupJoinRequestEvent represents QQ v2 GROUP_JOIN_REQUEST payload.
+type GroupJoinRequestEvent struct {
+	EventID       string                 `json:"event_id,omitempty"`
+	GroupOpenID   string                 `json:"group_openid"`
+	JoinRequestID string                 `json:"join_request_id"`
+	MemberOpenID  string                 `json:"member_openid"`
+	Username      string                 `json:"username"`
+	ApplyAt       string                 `json:"apply_at,omitempty"`
+	ApplySource   string                 `json:"apply_source,omitempty"`
+	VerifyInfo    *JoinRequestVerifyInfo `json:"verify_info,omitempty"`
+}
+
 // GroupMemberInfo represents GET /v2/groups/{group_openid}/members/{member_openid}.
 type GroupMemberInfo struct {
 	MemberOpenID string `json:"member_openid"`
@@ -138,6 +163,7 @@ type EventHandler interface {
 	OnGroupAtMessage(ctx context.Context, ev *GroupAtMessageEvent) error
 	OnInteraction(ctx context.Context, ev *InteractionEvent) error
 	OnMemberJoin(ctx context.Context, ev *GroupMemberJoinEvent) error
+	OnJoinRequest(ctx context.Context, ev *GroupJoinRequestEvent) error
 }
 
 // BotClient abstracts QQ OpenAPI v2 calls so production and mock/test share the same contract.
@@ -150,6 +176,7 @@ type BotClient interface {
 	MuteGroupMember(ctx context.Context, groupOpenID, memberOpenID string, durationSeconds int) error
 	KickGroupMember(ctx context.Context, groupOpenID, memberOpenID string) error
 	RecallGroupMessage(ctx context.Context, groupOpenID, messageID string) error
+	ApproveJoinRequest(ctx context.Context, groupOpenID, memberOpenID, joinRequestID, op, rejectReason string, addToBlacklist bool) error
 }
 
 // Helper to build a callback button cleanly.
@@ -164,7 +191,7 @@ func NewCallbackButton(id, label, data string, style int, specifyUsers ...string
 		Action: ButtonAction{
 			Type:          1,
 			Data:          data,
-			UnsupportTips: "请升级 QQ 客户端以使用人机验证按钮",
+			UnsupportTips: "请升级 QQ 客户端以使用回调按钮",
 		},
 	}
 	if len(specifyUsers) > 0 {
@@ -173,6 +200,13 @@ func NewCallbackButton(id, label, data string, style int, specifyUsers ...string
 	} else {
 		b.Action.Permission.Type = 2
 	}
+	return b
+}
+
+// NewAdminCallbackButton creates a callback button restricted to group admins and owner (permission.type = 1).
+func NewAdminCallbackButton(id, label, data string, style int) Button {
+	b := NewCallbackButton(id, label, data, style)
+	b.Action.Permission.Type = 1
 	return b
 }
 
